@@ -1,0 +1,6 @@
+dist/
+# Never commit keys or signatures made while testing.
+*.key
+*.sec
+*.minisig
+signed/

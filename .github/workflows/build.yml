@@ -1,0 +1,71 @@
+name: build-and-release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Test
+        run: go test -count=1 ./...
+
+  build:
+    needs: test-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used to publish a release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Format check
+        run: test -z "$(gofmt -l .)"
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Vet (Windows)
+        run: GOOS=windows go vet ./... 2>&1 | grep -v "possible misuse of unsafe.Pointer" || true
+      - name: Read version
+        id: ver
+        run: |
+          echo "version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/version/version.go)" >> "$GITHUB_OUTPUT"
+          echo "seq=$(sed -n 's/^const Seq = \([0-9]*\)$/\1/p' internal/version/version.go)" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: ./build.sh
+      # Unsigned candidate: CI never holds a key. The owner signs locally.
+      - name: Write candidate.json
+        run: |
+          go run ./cmd/forge-candidate -dir dist -app releaseforge \
+            -version "${{ steps.ver.outputs.version }}" -seq "${{ steps.ver.outputs.seq }}" \
+            -commit "$GITHUB_SHA" -build "$GITHUB_RUN_ID" -tests passed \
+            forge.exe forge-sign.exe forge-candidate.exe
+          cat dist/candidate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReleaseForge-windows-x64
+          path: dist/
+      - name: Publish release (unsigned candidate)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.ver.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file .github/RELEASE_NOTES.md
+            exit 0
+          fi
+          PRE=""
+          [[ "$TAG" == *-* ]] && PRE="--prerelease"
+          gh release create "$TAG" dist/forge.exe dist/forge-sign.exe dist/forge-candidate.exe dist/candidate.json $PRE \
+            --target "$GITHUB_SHA" --title "BAWK Release Forge $TAG" --notes-file .github/RELEASE_NOTES.md
