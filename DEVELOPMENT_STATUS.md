@@ -8,3 +8,4 @@
 - CI publishes Forge's own release as an unsigned candidate with candidate.json – Forge can be tried on itself.
 - Tests: full cycle, tampered file/manifest, wrong key, repeat/downgrade, changed file after CI, extra files, validation, foreign manifest, unencrypted key.
 - **Not verified on Windows yet** – docs/TEST_STEP1.md.
+- First reproducibility observation: two local builds are bit-identical; CI's build differed from the local one because CI used Go 1.24.13 and the sandbox Go 1.24.7. The workflow now pins Go 1.24.13 – an independent build must use exactly that version to match.
