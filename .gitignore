@@ -4,3 +4,6 @@ dist/
 *.sec
 *.minisig
 signed/
+# Exception: upstream minisign's public test vectors (throwaway test keys
+# published with the library, needed by its tests).
+!internal/third_party/minisign/internal/testdata/*
